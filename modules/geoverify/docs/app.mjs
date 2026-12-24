@@ -273,7 +273,6 @@ byId('file').addEventListener('change', async ({ target }) => {
   target.value = '';
   if (!file) return;
   const version = ++loadVersion;
-  if (file.size > 5_000_000) { showMessage('bigFile'); return; }
   try {
     const bytes=await file.arrayBuffer();const name=file.name.toLowerCase();const raw=name.endsWith('.kmz')?await readKmz(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/, '');const input=name.endsWith('.kml')||name.endsWith('.kmz')?readKml(raw):JSON.parse(raw);let hash=null;try{hash=await digest(bytes)}catch{}if(version===loadVersion)display(input,'local',hash);
   } catch {
