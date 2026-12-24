@@ -1,7 +1,4 @@
 // Geographic positions from RFC 7946, with local planar topology checks.
-const maxPositions = 2000;
-const maxFeatures = 500;
-const maxDocumentPositions = 10000;
 const position = value => Array.isArray(value) && [2, 3].includes(value.length)
   && value.every(Number.isFinite) && Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -25,28 +22,35 @@ function intersects(a, b, c, d) {
     || (w === 0 && onSegment(c, d, a)) || (x === 0 && onSegment(c, d, b));
 }
 
-function selfIntersects(ring) {
-  const edges = ring.length - 1;
-  for (let i = 0; i < edges; i++) {
-    for (let j = i + 1; j < edges; j++) {
-      if (j === i + 1 || (i === 0 && j === edges - 1)) continue;
-      if (intersects(ring[i], ring[i + 1], ring[j], ring[j + 1])) return true;
+function segments(ring, group) {
+  return ring.slice(0,-1).map((a,i)=>{
+    const b=ring[i+1];
+    return {a,b,i,group,minX:Math.min(a[0],b[0]),maxX:Math.max(a[0],b[0]),minY:Math.min(a[1],b[1]),maxY:Math.max(a[1],b[1])};
+  });
+}
+function sweep(edges, skip) {
+  edges.sort((a,b)=>a.minX-b.minX);
+  let active=[];
+  for(const e of edges){
+    active=active.filter(p=>p.maxX>=e.minX);
+    for(const p of active){
+      if(skip(p,e)||p.maxY<e.minY||e.maxY<p.minY)continue;
+      if(intersects(p.a,p.b,e.a,e.b))return true;
     }
-    const prev = ring[(i + edges - 1) % edges];
-    const next = ring[i + 1];
-    if (cross(prev, ring[i], next) === 0
-        && (onSegment(prev, ring[i], next) || onSegment(ring[i], next, prev))) return true;
+    active.push(e);
   }
   return false;
 }
-
-function ringsIntersect(a, b) {
-  for (let i = 0; i < a.length - 1; i++) {
-    for (let j = 0; j < b.length - 1; j++) {
-      if (intersects(a[i], a[i + 1], b[j], b[j + 1])) return true;
-    }
+function selfIntersects(ring) {
+  const n=ring.length-1;
+  for(let i=0;i<n;i++){
+    const prev=ring[(i+n-1)%n],next=ring[i+1];
+    if(cross(prev,ring[i],next)===0&&(onSegment(prev,ring[i],next)||onSegment(ring[i],next,prev)))return true;
   }
-  return false;
+  return sweep(segments(ring,0),(a,b)=>Math.abs(a.i-b.i)===1||Math.abs(a.i-b.i)===n-1);
+}
+function ringsIntersect(a,b){
+  return sweep([...segments(a,0),...segments(b,1)],(p,q)=>p.group===q.group);
 }
 
 function inside([x, y], ring) {
@@ -98,28 +102,18 @@ function checkHoles([outer, ...holes], path, report) {
   }
 }
 
-function checkPolygons(polygons, path, multi, report, budget) {
+function checkPolygons(polygons, path, multi, report) {
   let dimension;
-  let count = 0;
   let malformed = false;
-  function consume(size) {
-    count += size;
-    budget.remaining -= size;
-    if (count <= maxPositions && budget.remaining >= 0) return true;
-    report('limit_exceeded', path);
-    return false;
-  }
   for (const [p, polygon] of polygons.entries()) {
     const polygonPath = multi ? path + '/' + p : path;
     if (!Array.isArray(polygon) || !polygon.length) {
-      if (!consume(1)) return false;
       report('invalid_polygon', polygonPath);
       malformed = true;
       continue;
     }
     for (const [r, ring] of polygon.entries()) {
       const ringPath = polygonPath + '/' + r;
-      if (!consume(Array.isArray(ring) ? Math.max(1, ring.length) : 1)) return false;
       if (!Array.isArray(ring)) {
         report('invalid_ring', ringPath);
         malformed = true;
@@ -159,7 +153,6 @@ function checkRelationships(polygons, path, multi, report) {
 export function analyze(input) {
   const features = [];
   const issues = [];
-  const budget = {remaining: maxDocumentPositions};
   function inspect(entry, path) {
     const id = features.length + 1;
     const start = issues.length;
@@ -178,7 +171,7 @@ export function analyze(input) {
       const multi = type === 'MultiPolygon';
       const polygons = multi ? raw : [raw];
       if (!Array.isArray(polygons) || !polygons.length) report('invalid_polygon', coordinatesPath);
-      else if (checkPolygons(polygons, coordinatesPath, multi, report, budget)) {
+      else if (checkPolygons(polygons, coordinatesPath, multi, report)) {
         coordinates = raw;
         if (start === issues.length) checkRelationships(polygons, coordinatesPath, multi, report);
       }
@@ -192,7 +185,6 @@ export function analyze(input) {
   else if (input.type === 'FeatureCollection') {
     if (!Array.isArray(input.features)) issues.push({id: null, code: 'invalid_document', path: '/features'});
     else if (!input.features.length) issues.push({id: null, code: 'empty_collection', path: '/features'});
-    else if (input.features.length > maxFeatures) issues.push({id: null, code: 'limit_exceeded', path: '/features'});
     else input.features.forEach((entry, i) => {
       const path = '/features/' + i;
       if (object(entry) && entry.type === 'Feature') inspect(entry, path);
