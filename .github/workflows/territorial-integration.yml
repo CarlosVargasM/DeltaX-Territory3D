@@ -34,6 +34,22 @@ jobs:
           fi
           test -n "$SOURCE_RUN"
           gh api --paginate "repos/$repo/actions/runs/$SOURCE_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.expired==false and (.name|startswith("CFD-numeric-"))) | .name' > cfd-artifacts.txt
+          python - <<'PY'
+          import json
+          from urllib.request import urlopen
+          from pathlib import Path
+          url='https://raw.githubusercontent.com/CarlosVargasM/DeltaX-MRV/main/engine/DeltaX-Master-Cooperatives.json'
+          with urlopen(url) as response:
+              rows=json.load(response)
+          ids=[r.get('id') for r in rows if isinstance(r,dict) and r.get('id')]
+          authorized={i for i in ids if ids.count(i)==1}
+          path=Path('cfd-artifacts.txt')
+          names=path.read_text().splitlines()
+          accepted=[n for n in names if n.removeprefix('CFD-numeric-') in authorized]
+          for n in set(names)-set(accepted):
+              print('Excluded: not in current unique master',n)
+          path.write_text(''.join(n+'\n' for n in accepted))
+          PY
           test -s cfd-artifacts.txt
           while IFS= read -r artifact; do
             site=${artifact#CFD-numeric-}
