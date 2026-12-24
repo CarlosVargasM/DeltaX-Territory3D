@@ -24,3 +24,14 @@ export function lidarLabel(f){
  const a=f.properties;
  return [a.product,a.territory,a.subindex>=0?"Geosegmento 20 m":"Centro nativo",a.granule_start??"Fecha no informada",a.granule,a.beam].join(" · ");
 }
+
+export const ADDITIONAL_ARCHIVE="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/lidar/additional/";
+export async function loadAdditionalLidar(country,fetcher=fetch){
+ const code={PAN:"PA",SLV:"SV"}[country];
+ if(!code)return null;
+ const r=await fetcher(ADDITIONAL_ARCHIVE+"manifest.json",{cache:"no-cache"});
+ if(!r.ok)throw Error("Manifiesto LiDAR HTTP "+r.status);
+ const m=await r.json(),d=m.countries?.[code];
+ if(!d||!Number.isSafeInteger(d.samples)||d.samples<0||!Array.isArray(d.windows)||!/^[a-f0-9]{64}$/.test(d.sha256))throw Error("Manifiesto LiDAR inválido");
+ return {...d,sql:ADDITIONAL_ARCHIVE+code+"-additional-lidar.sqlite"};
+}
