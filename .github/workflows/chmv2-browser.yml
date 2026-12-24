@@ -37,6 +37,12 @@ jobs:
               assert.ok(await page.locator('#view').evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)));
               await page.locator('#angle').evaluate(e=>{e.value=90;e.dispatchEvent(new Event('input'))});
               console.log(site,status,'elapsed_ms',Date.now()-start);
+              await page.click('#terrain-load');
+              await page.waitForFunction(()=>!document.querySelector('#terrain-load').disabled,{},{timeout:120000});
+              const surface=await page.locator('#terrain-status').innerText();
+              assert.ok(surface.startsWith(site+' · ')&&/celdas GLO-30 válidas/.test(surface),surface);
+              assert.ok(await page.locator('#terrain').evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)));
+              console.log('GLO30',surface);
             }
           } finally {await browser.close()}
           JS
