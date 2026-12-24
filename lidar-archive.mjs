@@ -52,3 +52,14 @@ export async function loadAdditionalPoints(manifest,fetcher=fetch,init=globalThi
   return values.map(([product,granule,beam,native_index,territory,lat,lon,delta_time])=>({product,granule,beam,native_index,territory,lat,lon,delta_time})).filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180);
  }finally{db.close()}
 }
+
+export async function loadCentralATL08(country,fetcher=fetch){
+ const code={PAN:"PA",SLV:"SV"}[country];
+ if(!code)return null;
+ const base="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/lidar/atl08/";
+ const r=await fetcher(base+"manifest.json",{cache:"no-cache"});
+ if(!r.ok)throw Error("Manifiesto ATL08 HTTP "+r.status);
+ const m=await r.json(),d=m.countries?.[code];
+ if(m.product!=="ATL08_V7"||!d||!Number.isSafeInteger(d.samples)||d.samples<0||!Array.isArray(d.windows)||!/^[a-f0-9]{64}$/.test(d.sha256))throw Error("Manifiesto ATL08 inválido");
+ return {...d,sql:base+code+"-ATL08_V7.sqlite"};
+}
