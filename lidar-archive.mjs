@@ -35,3 +35,20 @@ export async function loadAdditionalLidar(country,fetcher=fetch){
  if(!d||!Number.isSafeInteger(d.samples)||d.samples<0||!Array.isArray(d.windows)||!/^[a-f0-9]{64}$/.test(d.sha256))throw Error("Manifiesto LiDAR inválido");
  return {...d,sql:ADDITIONAL_ARCHIVE+code+"-additional-lidar.sqlite"};
 }
+
+export async function loadAdditionalPoints(manifest,fetcher=fetch,init=globalThis.initSqlJs){
+ if(!manifest.samples)return [];
+ const r=await fetcher(manifest.sql);
+ if(!r.ok)throw Error("SQL LiDAR HTTP "+r.status);
+ const b=await r.arrayBuffer();
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");
+ if(b.byteLength!==manifest.bytes||hash!==manifest.sha256)throw Error("Integridad SQL LiDAR");
+ const SQL=await init({locateFile:f=>"https://cdn.jsdelivr.net/npm/sql.js@1.13.0/dist/"+f});
+ const db=new SQL.Database(new Uint8Array(b));
+ try{
+  const rows=db.exec("SELECT product,granule,beam,native_index,territory,lat,lon,delta_time FROM sample");
+  const values=rows[0]?.values??[];
+  if(values.length!==manifest.samples)throw Error("Conteo SQL LiDAR inconsistente");
+  return values.map(([product,granule,beam,native_index,territory,lat,lon,delta_time])=>({product,granule,beam,native_index,territory,lat,lon,delta_time})).filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180);
+ }finally{db.close()}
+}
