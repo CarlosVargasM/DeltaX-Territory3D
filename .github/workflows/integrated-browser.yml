@@ -41,10 +41,11 @@ jobs:
               const name=await button.innerText();
               const expected=new URL(path,page.url()).href;
               await button.click();
-              await page.waitForFunction(expected=>{
+              if(new URL(expected).origin===origin) await page.waitForFunction(expected=>{
                 const f=document.querySelector('iframe#module');
                 return f?.contentWindow?.location.href===expected&&f.contentDocument?.readyState!=='loading'&&Boolean(f.contentDocument?.body);
               },expected,{timeout:15000});
+              else {assert.equal(await page.locator('iframe#module').evaluate(f=>f.src),expected);console.log('External module target verified; remote rendering not tested:',expected);}
               assert.equal(await button.getAttribute('aria-pressed'),'true');
               assert.equal(await page.locator('nav button[aria-pressed=true]').count(),1);
               assert.equal(await page.locator('#open').evaluate(a=>a.href),expected);
