@@ -24,11 +24,14 @@ async function refreshLidar(){
  if(country!=='PAN'){lidarStatus.textContent='Archivo LiDAR nativo: alcance inicial Panamá.';return}
  lidarStatus.textContent='Consultando archivo central de Earth Engine…';
  try{
+  const chmUrl='https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/chmv2/panama/manifest.json';
+  const chm=await fetch(chmUrl).then(r=>{if(!r.ok)throw Error('CHMv2 HTTP '+r.status);return r.json()}).catch(()=>null);
+  const chmText=chm?.product==='Meta/WRI CHMv2'&&Array.isArray(chm.coverage)?' · CHMv2 (cobertura declarada, no lectura de alturas): '+chm.coverage.map(x=>x.site+' '+x.valid.toLocaleString('es')+' píxeles válidos').join(' | '):' · CHMv2: manifiesto no disponible';
   const d=await loadNativeLidar();
   if(ticket!==lidarRevision)return;
-  if(!d){lidarStatus.textContent='Archivo LiDAR nativo de Panamá aún no publicado; no se sustituyen datos de elevación ni de vegetación.';return}
+  if(!d){lidarStatus.textContent='Archivo ICESat-2 no disponible en la referencia central; no se sustituyen datos.'+chmText;return}
   const counts=Object.entries(d.counts).map(([t,ps])=>t+': '+Object.entries(ps).map(([p,n])=>p+' '+n.centers+(n.geosegments_20m?' + '+n.geosegments_20m+' geosegmentos':'')).join(' / '));
-  lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.';
+  lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.'+chmText;
   if(map){
    const colors={ATL08_V7:'#c084fc'};
    lidarLayer=L.layerGroup(d.features.map(f=>{
