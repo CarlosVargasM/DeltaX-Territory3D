@@ -49,8 +49,11 @@ test('checks containment and intersections between polygon rings and parts', () 
   assert.deepEqual(codes(multi([outer], [rect(2,2,2)])), ['polygon_overlap']);
 });
 
-test('flags antimeridian edges and caps processing', () => {
+test('flags antimeridian edges and accepts larger collections', () => {
   assert.deepEqual(codes(geom([[179,0], [-179,0], [-179,1], [179,0]])), ['antimeridian']);
-  assert.deepEqual(codes(geom(Array(2001).fill([0,0]))), ['limit_exceeded']);
-  assert.deepEqual(codes({type: 'FeatureCollection', features: Array(501).fill(null)}), ['limit_exceeded']);
+  const ring=Array.from({length:2500},(_,i)=>[Math.cos(i*2*Math.PI/2500),Math.sin(i*2*Math.PI/2500)]);
+  ring.push(ring[0]);
+  assert.deepEqual(codes(geom(ring)), []);
+  const report=analyze({type:'FeatureCollection',features:Array.from({length:2100},()=>feature(geom(outer)))});
+  assert.equal(report.summary.valid,2100);
 });
