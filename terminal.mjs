@@ -1,5 +1,5 @@
 import {loadMaster} from './cooperative-context.mjs';
-import {loadNativeLidar,lidarLabel,loadAdditionalLidar} from './lidar-archive.mjs';
+import {loadNativeLidar,lidarLabel,loadAdditionalLidar,loadAdditionalPoints} from './lidar-archive.mjs';
 import {sampleGrid,elevation,stats,nativeTerrain} from './dem.mjs';import {terrainCells,distribution,centralProfile} from './topography.mjs';const $=id=>document.getElementById(id),sites={SLV:['El Salvador',13.7,-89.1],PER:['Perú',-9.2,-75],DOM:['República Dominicana',18.8,-70.4],PAN:['Panamá',8.6,-80]},p=new URLSearchParams(location.search);let nativeMode=false;let profileAxis='east',mapMode='elevation',cells=[];let country=Object.hasOwn(sites,p.get('country'))?p.get('country'):'SLV',map,layer,lidarLayer,lidarRevision=0,points=[],rev=0,angle=.7,top=false;const form=$('form'),F=Number.isFinite;function el(t,s){let a=document.createElement(t);if(s!==undefined)a.textContent=s;return a}function clear(){if(typeof resetReliefSelection==='function')resetReliefSelection();nativeMode=false;rev++;points=[];cells=[];$('topoSummary').textContent='';$('topoLegend').textContent='';if(layer){map.removeLayer(layer);layer=null}$('stats').textContent='';$('source').textContent='Seleccione punto y consulte.';draw()}for(const [k,s] of Object.entries(sites)){let b=el('button',s[0]);b.classList.toggle('active',country===k);b.onclick=()=>{country=k;[...$('countries').children].forEach(x=>x.classList.toggle('active',x===b));form.reset();map?.setView(s.slice(1),6);clear();refreshLidar()};$('countries').append(b)}$('territories').onclick=function(){let u=new URL(this.href);u.searchParams.set('country',country);this.href=u.href};
 function canvas(id){let c=$(id),w=Math.max(1,c.clientWidth),h=Math.max(1,c.clientHeight);c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;let x=c.getContext('2d');x.scale(devicePixelRatio,devicePixelRatio);x.fillStyle='#0b121a';x.fillRect(0,0,w,h);return {x,w,h}}
 function nativeProfile(points,axis){const groups=new Map(),k=axis==='east'?'row':'col',v=axis==='east'?'x':'y';for(const p of points){const key=JSON.stringify([p.grid,p[k]]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}const lines=[...groups.values()].sort((a,b)=>b.length-a.length||Math.abs(a[0][axis==='east'?'y':'x'])-Math.abs(b[0][axis==='east'?'y':'x']));return (lines[0]??[]).sort((a,b)=>a[v]-b[v]).map(p=>({distance:p[v],z:p.z,index:p[axis==='east'?'col':'row']})).flatMap((p,i,a)=>i&&Math.abs(p.index-a[i-1].index)>1?[{distance:(p.distance+a[i-1].distance)/2,z:null},p]:[p])}
@@ -27,6 +27,15 @@ async function refreshLidar(){
   const additional=await loadAdditionalLidar(country).catch(()=>null);
   if(ticket!==lidarRevision)return;
   const extra=additional?' · ATL03/GEDI: '+additional.samples.toLocaleString('es')+' registros SQL; '+additional.windows.map(w=>w[0]+' '+w[1]+'–'+w[2]+': '+(w[4]==='no_acquisitions'?'sin adquisiciones':w[3]+' archivos candidatos')).join(' | '):' · ATL03/GEDI: manifiesto no disponible';
+  let additionalPoints=[];
+  if(additional?.samples){
+   if(!globalThis.initSqlJs)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/sql.js@1.13.0/dist/sql-wasm.js';s.onload=resolve;s.onerror=()=>reject(Error('SQL.js no disponible'));document.head.append(s)});
+   additionalPoints=await loadAdditionalPoints(additional);
+  }
+  if(ticket!==lidarRevision)return;
+  const colorsAdditional={ATL03:'#60a5fa',GEDI02_A:'#22c55e',GEDI02_B:'#f59e0b',GEDI04_A:'#ec4899'};
+  const markers=additionalPoints.map(p=>{const t=document.createElement('span');t.textContent=[p.product,p.territory,p.granule,p.beam,p.native_index].join(' · ');return L.circleMarker([p.lat,p.lon],{radius:3,color:colorsAdditional[p.product]??'#888',weight:1,fillOpacity:.7}).bindTooltip(t)});
+  if(map&&markers.length)lidarLayer=L.layerGroup(markers).addTo(map);
   if(country==='SLV'){lidarStatus.textContent=extra.slice(3);return}
   const chmUrl='https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/chmv2/panama/manifest.json';
   const chm=await fetch(chmUrl).then(r=>{if(!r.ok)throw Error('CHMv2 HTTP '+r.status);return r.json()}).catch(()=>null);
@@ -38,10 +47,11 @@ async function refreshLidar(){
   lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.'+chmText+extra;
   if(map){
    const colors={ATL08_V7:'#c084fc'};
-   lidarLayer=L.layerGroup(d.features.map(f=>{
+   if(!lidarLayer)lidarLayer=L.layerGroup().addTo(map);
+   for(const marker of d.features.map(f=>{
     const tooltip=document.createElement('span');tooltip.textContent=lidarLabel(f);
     return L.circleMarker([f.geometry.coordinates[1],f.geometry.coordinates[0]],{radius:3,color:colors[f.properties.product],weight:1,fillOpacity:.7}).bindTooltip(tooltip);
-   })).addTo(map);
+   }))lidarLayer.addLayer(marker);
   }
  }catch(e){if(ticket===lidarRevision)lidarStatus.textContent=e.message;}
 }
