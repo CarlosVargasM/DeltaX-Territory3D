@@ -1,7 +1,8 @@
 name: Integrated modules offline checks
 on:
   push:
-    branches: ['integration/territory-3d']
+    branches: ['main', 'integration/territory-3d']
+    paths: ['modules/geoverify/**', '.github/workflows/integrated-offline-checks.yml']
   workflow_dispatch:
 permissions:
   contents: read
