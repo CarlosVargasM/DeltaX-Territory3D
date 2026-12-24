@@ -8,8 +8,11 @@ const base='https://github.com/CarlosVargasM/DeltaX-EarthEngine/actions/runs/';
 export async function loadArchive(file){
  const zip=await CFDZip.open(file);
  const selection=JSON.parse(await zip.text(zip.locate('archive-selection.json')));
- const park=parks.find(p=>p.id===selection.territory&&p.model===selection.model_run_id&&p.states===selection.expected_frames);
- if(!park||selection.dx_m!==10||selection.dz_m!==3.75)throw Error('El ZIP no corresponde a una de las simulaciones publicadas.');
+ const response=await fetch('https://raw.githubusercontent.com/CarlosVargasM/DeltaX-MRV/main/engine/DeltaX-Master-Cooperatives.json');
+ if(!response.ok)throw Error('Maestro central no disponible');
+ const rows=(await response.json()).filter(r=>r.id===selection.territory);
+ if(rows.length!==1||!selection.model_run_id||!Number.isSafeInteger(selection.expected_frames)||selection.expected_frames<1||!Number.isFinite(selection.dx_m)||selection.dx_m<=0||!Number.isFinite(selection.dz_m)||selection.dz_m<=0)throw Error('Territorio o metadatos CFD inválidos');
+ const park={id:selection.territory,name:rows[0].name||selection.territory,model:selection.model_run_id,states:selection.expected_frames};
  const htmlPath=zip.locate('replay.html'),html=await zip.text(htmlPath);
  const marker='<script id="data" type="application/json">',start=html.indexOf(marker);
  if(start<0)throw Error('Faltan los datos CFD');
@@ -18,8 +21,8 @@ export async function loadArchive(file){
  // Never execute HTML from an archive: extract its JSON, then render it
  // with the version-controlled, trusted Territory3D viewer.
  const data=JSON.parse(html.slice(start+marker.length,end)),N=data.nx*data.ny,M=N*data.nz;
- if(!Number.isSafeInteger(N)||N<=0||!Number.isSafeInteger(M)||M<=0||data.meta?.territory!==park.id||data.dx!==10||data.dz!==3.75||data.streamed!==true||data.frames?.length!==park.states||data.bed?.length!==N||data.inside?.length!==N||data.mask?.length!==M||data.geo?.lat?.length!==N||data.geo?.lon?.length!==N||!data.native?.vertices?.length||!data.native?.faces?.length)throw Error('Geometría, campos o número de estados incompatibles');
- if(data.frames[0].t!==0||Math.abs(data.frames.at(-1).t-30)>1e-8)throw Error('Secuencia temporal incompleta');
+ if(!Number.isSafeInteger(N)||N<=0||!Number.isSafeInteger(M)||M<=0||data.meta?.territory!==park.id||data.dx!==selection.dx_m||data.dz!==selection.dz_m||data.streamed!==true||data.frames?.length!==park.states||data.bed?.length!==N||data.inside?.length!==N||data.mask?.length!==M||data.geo?.lat?.length!==N||data.geo?.lon?.length!==N||!data.native?.vertices?.length||!data.native?.faces?.length)throw Error('Geometría, campos o número de estados incompatibles');
+ if(data.frames[0].t!==0||(Number.isFinite(selection.duration_s)&&Math.abs(data.frames.at(-1).t-selection.duration_s)>1e-8))throw Error('Secuencia temporal incompleta');
  const prefix=htmlPath.slice(0,-'replay.html'.length),members=new Map();
  data.frames.forEach((entry,i)=>{
   const expected='replay_frames/frame_'+String(i).padStart(6,'0')+'.f64.gz';
