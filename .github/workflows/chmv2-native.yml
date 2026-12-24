@@ -1,0 +1,26 @@
+name: CHMv2 native reader
+on:
+  push:
+    paths:
+      - scripts/read_central_chmv2.py
+      - .github/workflows/chmv2-native.yml
+  workflow_dispatch:
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate actual central records
+        run: |
+          python scripts/read_central_chmv2.py PA-ANCON-01 > result.json
+          python - <<'PY'
+          import json
+          d=json.load(open('result.json'))
+          n,v,lo,hi,mean=d['result']
+          assert n==v==438439
+          assert 0<=lo<=mean<=hi<=254
+          print(json.dumps(d))
+          PY
