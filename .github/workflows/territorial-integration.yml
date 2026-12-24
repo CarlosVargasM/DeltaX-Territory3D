@@ -3,6 +3,11 @@ on:
   push:
     paths: ['.github/workflows/territorial-integration.yml']
   workflow_dispatch:
+    inputs:
+      source_run:
+        description: Existing EarthEngine CFD source run (blank selects latest run with available CFD artifacts)
+        required: false
+        type: string
 permissions:
   contents: read
   actions: read
@@ -20,15 +25,25 @@ jobs:
       - name: Recover existing full CFD artifacts without satellite acquisition
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
         run: |
           set -eu
-          for site in PA-PNM-01 PA-ANCON-01 PA-BIOMUSEO-01; do
-            gh run download 49564719013 --repo CarlosVargasM/DeltaX-EarthEngine --name "CFD-numeric-$site" --dir "integrated/$site"
-          done
+          repo=CarlosVargasM/DeltaX-EarthEngine
+          if [ -z "${SOURCE_RUN:-}" ]; then
+            SOURCE_RUN=$(gh api --paginate "repos/$repo/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired==false and (.name|startswith("CFD-numeric-"))) | .workflow_run.id' | sort -rn | head -1)
+          fi
+          test -n "$SOURCE_RUN"
+          gh api --paginate "repos/$repo/actions/runs/$SOURCE_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.expired==false and (.name|startswith("CFD-numeric-"))) | .name' > cfd-artifacts.txt
+          test -s cfd-artifacts.txt
+          while IFS= read -r artifact; do
+            site=${artifact#CFD-numeric-}
+            case "$site" in ""|*[!A-Za-z0-9_-]*) exit 1;; esac
+            gh run download "$SOURCE_RUN" --repo "$repo" --name "$artifact" --dir "integrated/$site"
+          done < cfd-artifacts.txt
           python - <<'PY'
           import json
           from pathlib import Path
-          for site in ('PA-PNM-01','PA-ANCON-01','PA-BIOMUSEO-01'):
+          for site in sorted(p.name for p in Path('integrated').iterdir() if p.is_dir()):
               manifests=list(Path('integrated',site).rglob('manifest.json'))
               assert len(manifests)==1
               m=json.loads(manifests[0].read_text())
