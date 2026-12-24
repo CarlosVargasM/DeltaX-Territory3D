@@ -1,5 +1,5 @@
 import {loadMaster} from './cooperative-context.mjs';
-import {loadNativeLidar,lidarLabel} from './lidar-archive.mjs';
+import {loadNativeLidar,lidarLabel,loadAdditionalLidar} from './lidar-archive.mjs';
 import {sampleGrid,elevation,stats,nativeTerrain} from './dem.mjs';import {terrainCells,distribution,centralProfile} from './topography.mjs';const $=id=>document.getElementById(id),sites={SLV:['El Salvador',13.7,-89.1],PER:['Perú',-9.2,-75],DOM:['República Dominicana',18.8,-70.4],PAN:['Panamá',8.6,-80]},p=new URLSearchParams(location.search);let nativeMode=false;let profileAxis='east',mapMode='elevation',cells=[];let country=Object.hasOwn(sites,p.get('country'))?p.get('country'):'SLV',map,layer,lidarLayer,lidarRevision=0,points=[],rev=0,angle=.7,top=false;const form=$('form'),F=Number.isFinite;function el(t,s){let a=document.createElement(t);if(s!==undefined)a.textContent=s;return a}function clear(){if(typeof resetReliefSelection==='function')resetReliefSelection();nativeMode=false;rev++;points=[];cells=[];$('topoSummary').textContent='';$('topoLegend').textContent='';if(layer){map.removeLayer(layer);layer=null}$('stats').textContent='';$('source').textContent='Seleccione punto y consulte.';draw()}for(const [k,s] of Object.entries(sites)){let b=el('button',s[0]);b.classList.toggle('active',country===k);b.onclick=()=>{country=k;[...$('countries').children].forEach(x=>x.classList.toggle('active',x===b));form.reset();map?.setView(s.slice(1),6);clear();refreshLidar()};$('countries').append(b)}$('territories').onclick=function(){let u=new URL(this.href);u.searchParams.set('country',country);this.href=u.href};
 function canvas(id){let c=$(id),w=Math.max(1,c.clientWidth),h=Math.max(1,c.clientHeight);c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;let x=c.getContext('2d');x.scale(devicePixelRatio,devicePixelRatio);x.fillStyle='#0b121a';x.fillRect(0,0,w,h);return {x,w,h}}
 function nativeProfile(points,axis){const groups=new Map(),k=axis==='east'?'row':'col',v=axis==='east'?'x':'y';for(const p of points){const key=JSON.stringify([p.grid,p[k]]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}const lines=[...groups.values()].sort((a,b)=>b.length-a.length||Math.abs(a[0][axis==='east'?'y':'x'])-Math.abs(b[0][axis==='east'?'y':'x']));return (lines[0]??[]).sort((a,b)=>a[v]-b[v]).map(p=>({distance:p[v],z:p.z,index:p[axis==='east'?'col':'row']})).flatMap((p,i,a)=>i&&Math.abs(p.index-a[i-1].index)>1?[{distance:(p.distance+a[i-1].distance)/2,z:null},p]:[p])}
@@ -21,17 +21,21 @@ async function refreshLidar(){
  const ticket=++lidarRevision;
  if(lidarLayer&&map){map.removeLayer(lidarLayer);lidarLayer=null}
  if(!lidarStatus)return;
- if(country!=='PAN'){lidarStatus.textContent='Archivo LiDAR nativo: alcance inicial Panamá.';return}
+ if(!['PAN','SLV'].includes(country)){lidarStatus.textContent='Archivo LiDAR: sin archivo central para este país.';return}
  lidarStatus.textContent='Consultando archivo central de Earth Engine…';
  try{
+  const additional=await loadAdditionalLidar(country).catch(()=>null);
+  if(ticket!==lidarRevision)return;
+  const extra=additional?' · ATL03/GEDI: '+additional.samples.toLocaleString('es')+' registros SQL; '+additional.windows.map(w=>w[0]+' '+w[1]+'–'+w[2]+': '+(w[4]==='no_acquisitions'?'sin adquisiciones':w[3]+' archivos candidatos')).join(' | '):' · ATL03/GEDI: manifiesto no disponible';
+  if(country==='SLV'){lidarStatus.textContent=extra.slice(3);return}
   const chmUrl='https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/chmv2/panama/manifest.json';
   const chm=await fetch(chmUrl).then(r=>{if(!r.ok)throw Error('CHMv2 HTTP '+r.status);return r.json()}).catch(()=>null);
   const chmText=chm?.product==='Meta/WRI CHMv2'&&Array.isArray(chm.coverage)?' · CHMv2 (cobertura declarada, no lectura de alturas): '+chm.coverage.map(x=>x.site+' '+x.valid.toLocaleString('es')+' píxeles válidos').join(' | '):' · CHMv2: manifiesto no disponible';
   const d=await loadNativeLidar();
   if(ticket!==lidarRevision)return;
-  if(!d){lidarStatus.textContent='Archivo ICESat-2 no disponible en la referencia central; no se sustituyen datos.'+chmText;return}
+  if(!d){lidarStatus.textContent='Archivo ICESat-2 no disponible en la referencia central; no se sustituyen datos.'+chmText+extra;return}
   const counts=Object.entries(d.counts).map(([t,ps])=>t+': '+Object.entries(ps).map(([p,n])=>p+' '+n.centers+(n.geosegments_20m?' + '+n.geosegments_20m+' geosegmentos':'')).join(' / '));
-  lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.'+chmText;
+  lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.'+chmText+extra;
   if(map){
    const colors={ATL08_V7:'#c084fc'};
    lidarLayer=L.layerGroup(d.features.map(f=>{
