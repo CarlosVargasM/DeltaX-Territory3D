@@ -2,7 +2,13 @@ import {sampleGrid,elevation,DEM_ARCHIVE,readNativeElevation} from '../dem.mjs';
 import {terrainCells,distribution} from '../topography.mjs';
 import {writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const response=await fetch(DEM_ARCHIVE);assert.ok(response.ok);
+let response;
+for(let attempt=0;attempt<5;attempt++){
+ try{response=await fetch(DEM_ARCHIVE);if(response.ok)break;if(![429,500,502,503,504].includes(response.status))throw Error('DEM HTTP '+response.status);}
+ catch(e){if(attempt===4||String(e).includes('DEM HTTP'))throw e;}
+ if(attempt<4)await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+}
+assert.ok(response?.ok,'DEM HTTP '+response?.status);
 const archive=await response.json();
 const fetcher=async()=>({ok:true,json:async()=>archive});
 const result=[];
