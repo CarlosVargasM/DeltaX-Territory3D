@@ -40,6 +40,12 @@ def read(site, row=None, col=None):
                 result = conn.execute("SELECT tile,row,col,height_m,valid FROM height WHERE site=? AND row=? AND col=?", (site,row,col)).fetchall()
             else:
                 result = conn.execute("SELECT count(*),sum(valid),min(height_m),max(height_m),avg(height_m) FROM height WHERE site=?", (site,)).fetchone()
+            coverage = [x for x in manifest["coverage"] if x["site"] == site]
+            if row is None:
+                expected = sum(x["expected"] for x in coverage)
+                valid = sum(x["valid"] for x in coverage)
+                if tuple(result[:2]) != (expected, valid):
+                    raise ValueError("Native counts differ from central manifest")
             tiles = conn.execute("SELECT key,crs,affine FROM tile").fetchall()
             return {"tiles":tiles,"site":site,"product":manifest["product"],"license":manifest["license"],"logical_sha256":manifest["logical_sha256"],"mode":"native_pixel" if row is not None else "count_valid_min_max_mean_m","result":result}
 
