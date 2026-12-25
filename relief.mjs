@@ -1,17 +1,19 @@
 export function renderRelief(canvas, rows) {
+    if (!rows.length) { canvas.hidden = true; return; }
     const origin = rows[0];
-    const low = Math.min(...rows.map(row => row[6]));
-    const high = Math.max(...rows.map(row => row[6]));
+    let low = Infinity, high = -Infinity;
+    for (const row of rows) { low = Math.min(low, row[6]); high = Math.max(high, row[6]); }
     const points = rows.map(([x, y, size, , , , elevation]) => {
         const east = (x - origin[0]) / size;
         const north = (y - origin[1]) / size;
         const height = (elevation - low) / (high - low || 1);
         return { x: east - north, y: (east + north) * .5 - 30 * height, height, depth: east + north };
     }).sort((a, b) => a.depth - b.depth);
-    const left = Math.min(...points.map(point => point.x));
-    const right = Math.max(...points.map(point => point.x));
-    const top = Math.min(...points.map(point => point.y));
-    const bottom = Math.max(...points.map(point => point.y));
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const point of points) {
+        left = Math.min(left, point.x); right = Math.max(right, point.x);
+        top = Math.min(top, point.y); bottom = Math.max(bottom, point.y);
+    }
     const scale = Math.min((canvas.width - 24) / Math.max(1, right - left),
         (canvas.height - 32) / Math.max(1, bottom - top));
     const context = canvas.getContext('2d');
