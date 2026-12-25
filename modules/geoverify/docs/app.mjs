@@ -15,7 +15,7 @@ const strings = {
     confidence: 'Confianza', privacy: 'Los archivos se procesan en el navegador. El diagnóstico excluye coordenadas; KML/KMZ contiene coordenadas con confirmación.',
     demoSource: 'Demo sintética · DeltaX', inputSource: 'Archivo local · procedencia sin verificar',
     badFile: 'No se pudo leer el archivo. Abre un documento GeoJSON, KML o KMZ compatible.',
-    bigFile: 'El archivo supera el límite de 5 MB.', feature: 'Geometría', document: 'Documento',
+    feature: 'Geometría', document: 'Documento',
   },
   en: {
     territories:'TERRITORIES',country:'Declared country',territory:'Declared region / municipality / district / canton',digest:'Original file SHA-256 (local)',digestNote:'The digest identifies bytes, not authenticity or location. Private references excluded from exports.',methodLink:'Methodology and references',title: 'GeoJSON verification', lead: 'Inspect geometries in 2D, locate errors and export diagnostics.',
@@ -29,7 +29,7 @@ const strings = {
     confidence: 'Confidence', privacy: 'Files are processed in your browser. Diagnostics omit coordinates; KML/KMZ includes coordinates with confirmation.',
     demoSource: 'Synthetic demo · DeltaX', inputSource: 'Local file · unverified provenance',
     badFile: 'Could not read the file. Open a supported GeoJSON, KML or KMZ document.',
-    bigFile: 'The file exceeds the 5 MB limit.', feature: 'Geometry', document: 'Document',
+    feature: 'Geometry', document: 'Document',
   },
 };
 
