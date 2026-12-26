@@ -1,5 +1,5 @@
 import {loadMaster} from './cooperative-context.mjs';
-import {loadNativeLidar,lidarLabel,loadAdditionalLidar,loadAdditionalPoints,loadCentralATL08} from './lidar-archive.mjs';
+import {loadAirborne,loadAdditionalLidar,loadAdditionalPoints,loadCentralATL08} from './lidar-archive.mjs';
 import {sampleGrid,elevation,stats,nativeTerrain} from './dem.mjs';import {terrainCells,distribution,centralProfile} from './topography.mjs';const $=id=>document.getElementById(id),sites={SLV:['El Salvador',13.7,-89.1],PER:['Perú',-9.2,-75],DOM:['República Dominicana',18.8,-70.4],PAN:['Panamá',8.6,-80]},p=new URLSearchParams(location.search);let nativeMode=false;let profileAxis='east',mapMode='elevation',cells=[];let country=Object.hasOwn(sites,p.get('country'))?p.get('country'):'SLV',map,layer,lidarLayer,lidarRevision=0,points=[],rev=0,angle=.7,top=false;const form=$('form'),F=Number.isFinite;function el(t,s){let a=document.createElement(t);if(s!==undefined)a.textContent=s;return a}function clear(){if(typeof resetReliefSelection==='function')resetReliefSelection();nativeMode=false;rev++;points=[];cells=[];$('topoSummary').textContent='';$('topoLegend').textContent='';if(layer){map.removeLayer(layer);layer=null}$('stats').textContent='';$('source').textContent='Seleccione punto y consulte.';draw()}for(const [k,s] of Object.entries(sites)){let b=el('button',s[0]);b.classList.toggle('active',country===k);b.onclick=()=>{country=k;[...$('countries').children].forEach(x=>x.classList.toggle('active',x===b));form.reset();map?.setView(s.slice(1),6);clear();refreshLidar()};$('countries').append(b)}$('territories').onclick=function(){let u=new URL(this.href);u.searchParams.set('country',country);this.href=u.href};
 function canvas(id){let c=$(id),w=Math.max(1,c.clientWidth),h=Math.max(1,c.clientHeight);c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;let x=c.getContext('2d');x.scale(devicePixelRatio,devicePixelRatio);x.fillStyle='#0b121a';x.fillRect(0,0,w,h);return {x,w,h}}
 function nativeProfile(points,axis){const groups=new Map(),k=axis==='east'?'row':'col',v=axis==='east'?'x':'y';for(const p of points){const key=JSON.stringify([p.grid,p[k]]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p)}const lines=[...groups.values()].sort((a,b)=>b.length-a.length||Math.abs(a[0][axis==='east'?'y':'x'])-Math.abs(b[0][axis==='east'?'y':'x']));return (lines[0]??[]).sort((a,b)=>a[v]-b[v]).map(p=>({distance:p[v],z:p.z,index:p[axis==='east'?'col':'row']})).flatMap((p,i,a)=>i&&Math.abs(p.index-a[i-1].index)>1?[{distance:(p.distance+a[i-1].distance)/2,z:null},p]:[p])}
@@ -41,19 +41,17 @@ async function refreshLidar(){
   const chmUrl='https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/chmv2/panama/manifest.json';
   const chm=await fetch(chmUrl).then(r=>{if(!r.ok)throw Error('CHMv2 HTTP '+r.status);return r.json()}).catch(()=>null);
   const chmText=chm?.product==='Meta/WRI CHMv2'&&Array.isArray(chm.coverage)?' · CHMv2 (cobertura declarada, no lectura de alturas): '+chm.coverage.map(x=>x.site+' '+x.valid.toLocaleString('es')+' píxeles válidos').join(' | '):' · CHMv2: manifiesto no disponible';
-  const d=atl08?null:await loadNativeLidar();
+  let airborne=[],air='';
+  try{airborne=await loadAirborne(country)}catch(e){air=' · '+e.message}
   if(ticket!==lidarRevision)return;
-  if(!d){lidarStatus.textContent=atlText+chmText+extra;return}
-  const counts=Object.entries(d.counts).map(([t,ps])=>t+': '+Object.entries(ps).map(([p,n])=>p+' '+n.centers+(n.geosegments_20m?' + '+n.geosegments_20m+' geosegmentos':'')).join(' / '));
-  lidarStatus.textContent=counts.join(' | ')+' · Observaciones nativas, no inventario de árboles ni cobertura continua.'+chmText+extra;
-  if(map){
-   const colors={ATL08_V7:'#c084fc'};
-   if(!lidarLayer)lidarLayer=L.layerGroup().addTo(map);
-   for(const marker of d.features.map(f=>{
-    const tooltip=document.createElement('span');tooltip.textContent=lidarLabel(f);
-    return L.circleMarker([f.geometry.coordinates[1],f.geometry.coordinates[0]],{radius:3,color:colors[f.properties.product],weight:1,fillOpacity:.7}).bindTooltip(tooltip);
-   }))lidarLayer.addLayer(marker);
+  const n=(v,d=1)=>v.toLocaleString('es',{maximumFractionDigits:d});
+  air+=airborne.map(d=>' · LiDAR aéreo '+d.source.acquisition+' ('+d.source.provider+', doi:'+d.source.doi+'), '+d.territory.name+': '+n(d.measured_ha)+' de '+n(d.area_ha)+' ha medidas ('+n(d.measured_pct)+' %); suelo '+n(d.ground_m.min)+'–'+n(d.ground_m.max)+' m; dosel mediano '+n(d.canopy_m.median)+' m, percentil 95 '+n(d.canopy_m.p95)+' m').join('');
+  if(map&&airborne.length){
+   lidarLayer??=L.layerGroup().addTo(map);const renderer=L.canvas();
+   for(const d of airborne){const dy=d.cell_m/2/110574;for(const [lon,lat,ground,mean,p95] of d.cells){const dx=d.cell_m/2/(111320*Math.cos(lat*Math.PI/180));
+    L.rectangle([[lat-dy,lon-dx],[lat+dy,lon+dx]],{renderer,stroke:false,fillOpacity:.7,fillColor:'hsl('+(60+Math.min(mean,40)*2)+' 60% '+(70-Math.min(mean,40))+'%)'}).bindTooltip('Dosel medio '+n(mean)+' m · percentil 95 '+n(p95)+' m · suelo '+n(ground)+' m').addTo(lidarLayer)}}
   }
+  lidarStatus.textContent=atlText+air+chmText+extra;
  }catch(e){if(ticket===lidarRevision)lidarStatus.textContent=e.message;}
 }
 refreshLidar();
