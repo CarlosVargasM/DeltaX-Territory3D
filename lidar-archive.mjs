@@ -1,28 +1,23 @@
-// Read the central EarthEngine public-parks projection; never acquire from NASA.
-export const LIDAR_ARCHIVE="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/shared-satellite-archive/data/lidar-panama.json";
-const MASTER="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-MRV/main/engine/DeltaX-Master-Cooperatives.json";
-const PRODUCTS=["ATL08_V7"];
-export async function loadNativeLidar(fetcher=fetch){
- const r=await fetcher(LIDAR_ARCHIVE,{redirect:"error"});
- if(r.status===404)return null;
- if(!r.ok)throw Error("Archivo LiDAR EarthEngine HTTP "+r.status);
- const d=await r.json();
- if(d.source!=="DeltaX-EarthEngine"||d.original_source!=="NASA Earthdata"||d.kind!=="native_lidar_map_projection"||d.type!=="FeatureCollection"||!Array.isArray(d.features))throw Error("Origen LiDAR no autorizado");
- const master=await fetcher(MASTER);
- if(!master.ok)throw Error("Maestro central HTTP "+master.status);
- const rows=await master.json(),ids=rows.map(r=>r?.id).filter(Boolean);
- const authorized=new Set(ids.filter(id=>ids.indexOf(id)===ids.lastIndexOf(id)));
- const features=[],excluded=[];
- for(const f of d.features){
-  const xy=f.geometry?.coordinates,a=f.properties;
-  if(f.geometry?.type!=="Point"||!Array.isArray(xy)||xy.length!==2||!xy.every(Number.isFinite)||Math.abs(xy[0])>180||Math.abs(xy[1])>90||!authorized.has(a?.territory)||!d.territories?.[a?.territory]||!d.counts?.[a?.territory]?.[a?.product]||!PRODUCTS.includes(a?.product)){excluded.push(a?.territory??null);continue;}
-  features.push(f);
+// Airborne LiDAR summarised by DeltaX-EarthEngine (engine/airborne_lidar.py); the originals stay with their provider.
+export const AIRBORNE_ARCHIVE="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/lidar/airborne/";
+const GEOMETRIES="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-MRV/main/engine/DeltaX-Master-Geometries.json";
+const AIRBORNE_COLUMNS=["lon","lat","ground_m","canopy_mean_m","canopy_p95_m","measured_fraction"];
+const read=async(fetcher,url)=>{const r=await fetcher(url,{cache:"no-cache"});if(!r.ok)throw Error("LiDAR aéreo HTTP "+r.status);return r.json()};
+const canonical=v=>Array.isArray(v)?"["+v.map(canonical).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+canonical(v[k])).join(",")+"}":JSON.stringify(v);
+const sha256=async t=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t))),x=>x.toString(16).padStart(2,"0")).join("");
+// Territories of the country whose cells were calculated with the geometry that the master has now.
+export async function loadAirborne(country,fetcher=fetch){
+ const code={PAN:"PA",SLV:"SV"}[country],index=(await read(fetcher,AIRBORNE_ARCHIVE+"index.json")).filter(t=>t.country===code);
+ if(!index.length)return [];
+ const master=await read(fetcher,GEOMETRIES),current=[];
+ for(const t of index){
+  const site=master.additional_sites?.[t.id],sha=site?await sha256(canonical(site.geometry)):master.cooperatives?.[t.id]?.sha256;
+  if(sha!==t.geometry_sha256)continue;
+  const d=await read(fetcher,AIRBORNE_ARCHIVE+encodeURIComponent(t.id)+".json");
+  if(d.schema!=="deltax.airborne-lidar/1"||d.territory?.id!==t.id||d.territory.geometry_sha256!==sha||String(d.columns)!==String(AIRBORNE_COLUMNS)||!d.cells.every(c=>c.length===6&&c.every(Number.isFinite)))throw Error("LiDAR aéreo no reconocido");
+  current.push(d);
  }
- return {...d,features,counts:Object.fromEntries(Object.entries(d.counts??{}).filter(([id])=>authorized.has(id))),excludedRecords:excluded.length};
-}
-export function lidarLabel(f){
- const a=f.properties;
- return [a.product,a.territory,a.subindex>=0?"Geosegmento 20 m":"Centro nativo",a.granule_start??"Fecha no informada",a.granule,a.beam].join(" · ");
+ return current;
 }
 
 export const ADDITIONAL_ARCHIVE="https://raw.githubusercontent.com/CarlosVargasM/DeltaX-EarthEngine/main/data/lidar/additional/";
