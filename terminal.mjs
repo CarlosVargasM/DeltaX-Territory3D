@@ -17,6 +17,7 @@ for(const mode of ['slope','aspect','elevation'])$(mode+'-map').onclick=()=>{map
 $('applyBins').onclick=renderDistribution;
 
 const lidarStatus=document.getElementById('lidar-status');
+let lidarRenderer=null;
 async function refreshLidar(){
  const ticket=++lidarRevision;
  if(lidarLayer&&map){map.removeLayer(lidarLayer);lidarLayer=null}
@@ -47,9 +48,9 @@ async function refreshLidar(){
   const n=(v,d=1)=>v.toLocaleString('es',{maximumFractionDigits:d});
   air+=airborne.map(d=>' · LiDAR aéreo '+d.source.acquisition+' ('+d.source.provider+', doi:'+d.source.doi+'), '+d.territory.name+': '+n(d.measured_ha)+' de '+n(d.area_ha)+' ha medidas ('+n(d.measured_pct)+' %); suelo '+n(d.ground_m.min)+'–'+n(d.ground_m.max)+' m; dosel mediano '+n(d.canopy_m.median)+' m, percentil 95 '+n(d.canopy_m.p95)+' m').join('');
   if(map&&airborne.length){
-   lidarLayer??=L.layerGroup().addTo(map);const renderer=L.canvas();
+   lidarLayer??=L.layerGroup().addTo(map);if(!lidarRenderer){map.createPane('lidar').style.zIndex=450;lidarRenderer=L.canvas({pane:'lidar'})}
    for(const d of airborne){const dy=d.cell_m/2/110574;for(const [lon,lat,ground,mean,p95] of d.cells){const dx=d.cell_m/2/(111320*Math.cos(lat*Math.PI/180));
-    L.rectangle([[lat-dy,lon-dx],[lat+dy,lon+dx]],{renderer,stroke:false,fillOpacity:.7,fillColor:'hsl('+(60+Math.min(mean,40)*2)+' 60% '+(70-Math.min(mean,40))+'%)'}).bindTooltip('Dosel medio '+n(mean)+' m · percentil 95 '+n(p95)+' m · suelo '+n(ground)+' m').addTo(lidarLayer)}}
+    L.rectangle([[lat-dy,lon-dx],[lat+dy,lon+dx]],{renderer:lidarRenderer,smoothFactor:0,stroke:false,fillOpacity:.7,fillColor:'hsl('+(60+Math.min(mean,40)*2)+' 60% '+(70-Math.min(mean,40))+'%)'}).bindTooltip('Dosel medio '+n(mean)+' m · percentil 95 '+n(p95)+' m · suelo '+n(ground)+' m').addTo(lidarLayer)}}
   }
   lidarStatus.textContent=atlText+air+chmText+extra;
  }catch(e){if(ticket===lidarRevision)lidarStatus.textContent=e.message;}
