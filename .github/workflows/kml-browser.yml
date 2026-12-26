@@ -1,0 +1,29 @@
+name: KML and compressed KMZ browser verification
+on:
+  push:
+    paths: ['modules/geoverify/**','.github/workflows/kml-browser.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: modules/geoverify
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python - <<'PY'
+          from zipfile import ZipFile, ZIP_DEFLATED
+          kml='''<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>-80,8 -79.9,8 -79.9,8.1 -80,8.1 -80,8</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>-79.98,8.02 -79.98,8.04 -79.96,8.04 -79.96,8.02 -79.98,8.02</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></Document></kml>'''
+          with ZipFile('test-interop.kmz','w',compression=ZIP_DEFLATED) as z:z.writestr('doc.kml',kml)
+          PY
+          python -m http.server 8765 --directory docs >/tmp/geoverify.log 2>&1 &
+          curl --retry 5 --retry-connrefused --fail http://127.0.0.1:8765/ -o /dev/null
+          node tests/live-kml.mjs
