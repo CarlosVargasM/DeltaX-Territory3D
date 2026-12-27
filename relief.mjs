@@ -5,9 +5,9 @@ export function renderRelief(canvas, rows) {
     for (const row of rows) { low = Math.min(low, row[6]); high = Math.max(high, row[6]); }
     const points = rows.map(([x, y, size, , , , elevation]) => {
         const east = (x - origin[0]) / size;
-        const north = (y - origin[1]) / size;
+        const south = (origin[1] - y) / size;
         const height = (elevation - low) / (high - low || 1);
-        return { x: east - north, y: (east + north) * .5 - 30 * height, height, depth: east + north };
+        return { x: east - south, y: (east + south) * .5 - 30 * height, height, depth: east + south };
     }).sort((a, b) => a.depth - b.depth);
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (const point of points) {
